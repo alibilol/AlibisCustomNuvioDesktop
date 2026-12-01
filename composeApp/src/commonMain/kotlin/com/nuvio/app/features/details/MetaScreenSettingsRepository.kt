@@ -1,5 +1,7 @@
 package com.nuvio.app.features.details
 
+import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -86,6 +88,7 @@ data class MetaScreenSettingsUiState(
     val posterTransitionEnabled: Boolean = false,
     val showOverallRatings: Boolean = true,
     val episodeRatingsVisibility: EpisodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL,
+    val useStreamingReleaseDates: Boolean = true,
 )
 
 enum class MetaEpisodeCardStyle {
@@ -144,6 +147,8 @@ private data class StoredMetaScreenSettingsPayload(
     val showOverallRatings: Boolean = true,
     @SerialName("episode_ratings_visibility")
     val episodeRatingsVisibility: String = EpisodeRatingsVisibility.SHOW_ALL.name,
+    @SerialName("streaming_release_dates")
+    val useStreamingReleaseDates: Boolean = true,
 )
 
 private data class MetaScreenSectionDefinition(
@@ -224,6 +229,7 @@ object MetaScreenSettingsRepository {
     private var showOverallRatings: Boolean = true
     private var episodeRatingsVisibility: EpisodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL
     private var posterTransitionEnabled: Boolean = false
+    private var useStreamingReleaseDates: Boolean = true
     private fun localizedString(resource: StringResource): String = runBlocking { getString(resource) }
 
     fun ensureLoaded() {
@@ -246,6 +252,7 @@ object MetaScreenSettingsRepository {
                 posterTransitionEnabled = parsed.posterTransitionEnabled
                 showOverallRatings = parsed.showOverallRatings
                 episodeRatingsVisibility = EpisodeRatingsVisibility.parse(parsed.episodeRatingsVisibility)
+                useStreamingReleaseDates = parsed.useStreamingReleaseDates
                 preferences = parsed.items.mapNotNull { item ->
                     val key = runCatching { MetaScreenSectionKey.valueOf(item.key) }.getOrNull() ?: return@mapNotNull null
                     key to item
@@ -269,6 +276,7 @@ object MetaScreenSettingsRepository {
         posterTransitionEnabled = false
         showOverallRatings = true
         episodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL
+        useStreamingReleaseDates = true
         _uiState.value = MetaScreenSettingsUiState()
         ensureLoaded()
     }
@@ -326,6 +334,22 @@ object MetaScreenSettingsRepository {
         persist()
     }
 
+    fun snapshot(): MetaScreenSettingsUiState {
+        ensureLoaded()
+        return _uiState.value
+    }
+
+    fun setUseStreamingReleaseDates(enabled: Boolean) {
+        ensureLoaded()
+        if (useStreamingReleaseDates == enabled) return
+        useStreamingReleaseDates = enabled
+        publish()
+        persist()
+        // Cached details and continue watching entries still carry the previous release dates.
+        MetaDetailsRepository.clear()
+        ContinueWatchingEnrichmentCache.clearAll(ProfileRepository.activeProfileId)
+    }
+
     fun setPosterTransitionEnabled(enabled: Boolean) {
         ensureLoaded()
         posterTransitionEnabled = enabled
@@ -357,6 +381,7 @@ object MetaScreenSettingsRepository {
         posterTransitionEnabled = false
         showOverallRatings = true
         episodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL
+        useStreamingReleaseDates = true
         _uiState.value = MetaScreenSettingsUiState()
     }
 
@@ -371,6 +396,7 @@ object MetaScreenSettingsRepository {
         posterTransitionEnabled: Boolean = false,
         showOverallRatings: Boolean = true,
         episodeRatingsVisibility: EpisodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL,
+        useStreamingReleaseDates: Boolean = true,
     ) {
         ensureLoaded()
         this.backgroundMode = backgroundMode ?: MetaScreenBackgroundMode.fromLegacyCinematic(cinematicBackground)
@@ -381,6 +407,7 @@ object MetaScreenSettingsRepository {
         this.posterTransitionEnabled = posterTransitionEnabled
         this.showOverallRatings = showOverallRatings
         this.episodeRatingsVisibility = episodeRatingsVisibility
+        this.useStreamingReleaseDates = useStreamingReleaseDates
         preferences = items.associate { item ->
             item.key to StoredMetaScreenSectionPreference(
                 key = item.key.name,
@@ -411,6 +438,7 @@ object MetaScreenSettingsRepository {
         posterTransitionEnabled = false
         showOverallRatings = true
         episodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL
+        useStreamingReleaseDates = true
         normalizePreferences()
         publish()
         persist()
@@ -485,6 +513,7 @@ object MetaScreenSettingsRepository {
             posterTransitionEnabled = posterTransitionEnabled,
             showOverallRatings = showOverallRatings,
             episodeRatingsVisibility = episodeRatingsVisibility,
+            useStreamingReleaseDates = useStreamingReleaseDates,
         )
     }
 
@@ -502,6 +531,7 @@ object MetaScreenSettingsRepository {
                     posterTransitionEnabled = posterTransitionEnabled,
                     showOverallRatings = showOverallRatings,
                     episodeRatingsVisibility = episodeRatingsVisibility.name,
+                    useStreamingReleaseDates = useStreamingReleaseDates,
                 ),
             ),
         )
