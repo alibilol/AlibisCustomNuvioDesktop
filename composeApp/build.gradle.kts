@@ -29,6 +29,11 @@ import java.security.MessageDigest
 import java.util.Properties
 import javax.inject.Inject
 
+// Personal (non-NuvioMedia) builds: -Pnuvio.personalBuild=true names the app "Alibi's Nuvio", gives it
+// its own settings folder so it runs alongside an installed Nuvio, and turns off the in-app updater.
+val nuvioPersonalBuild: Boolean =
+    providers.gradleProperty("nuvio.personalBuild").map { it.toBoolean() }.orElse(false).get()
+
 abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
@@ -42,6 +47,10 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
 
     @get:Input
     abstract val appVersionCode: Property<Int>
+
+    /** Personal (non-NuvioMedia) release: separate app identity, no in-app updater. */
+    @get:Input
+    abstract val personalBuild: Property<Boolean>
 
     @get:Input
     abstract val desktopAppVersionName: Property<String>
@@ -224,6 +233,7 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |object AppVersionConfig {
                 |    const val VERSION_NAME = "${appVersionName.get()}"
                 |    const val VERSION_CODE = ${appVersionCode.get()}
+                |    const val PERSONAL_BUILD = ${personalBuild.get()}
                 |    const val DESKTOP_VERSION_NAME = "${desktopAppVersionName.get()}"
                 |    const val DESKTOP_VERSION_CODE = ${desktopAppVersionCode.get()}
                 |}
@@ -564,6 +574,7 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
     localPropertiesFile.set(rootProject.layout.projectDirectory.file("local.properties"))
     appVersionName.set(releaseAppVersionName)
     appVersionCode.set(releaseAppVersionCode)
+    personalBuild.set(nuvioPersonalBuild)
     desktopAppVersionName.set(desktopReleaseVersionName)
     desktopAppVersionCode.set(desktopReleaseVersionCode)
     supabaseUrl.set(runtimeConfigValue("NUVIO_SUPABASE_URL"))
@@ -1401,7 +1412,7 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage)
-            packageName = "Nuvio"
+            packageName = if (nuvioPersonalBuild) "AlibisNuvio" else "Nuvio"
             packageVersion = desktopReleasePackageVersion
             vendor = "Nuvio Media"
             if (isMacHost) {

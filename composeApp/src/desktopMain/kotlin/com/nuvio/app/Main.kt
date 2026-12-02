@@ -1,5 +1,6 @@
 package com.nuvio.app
 
+import com.nuvio.app.core.build.AppVersionConfig
 import com.nuvio.app.features.autosync.AutoSyncPreferencesDesktop
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -135,7 +136,7 @@ fun main(args: Array<String>) {
 
         SwingWindow(
             onCloseRequest = closeApplication,
-            title = if (smokePlayerUrl == null) "Nuvio" else "Nuvio Player Smoke",
+            title = if (smokePlayerUrl != null) "Nuvio Player Smoke" else if (AppVersionConfig.PERSONAL_BUILD) "Alibi's Nuvio" else "Nuvio",
             state = windowState,
             icon = painterResource(appIconState.selected.transparentPreviewResource),
             init = ::configureMacosWindowBeforePeer,
