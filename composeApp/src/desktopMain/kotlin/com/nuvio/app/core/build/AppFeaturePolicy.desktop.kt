@@ -18,7 +18,8 @@ actual object AppFeaturePolicy {
     actual val externalPlayerSupported: Boolean = false
     actual val trailerPlaybackMode: TrailerPlaybackMode = TrailerPlaybackMode.IN_APP
     actual val heroTrailerPlaybackSupported: Boolean = true
-    actual val inAppUpdaterEnabled: Boolean = true
+    // Personal builds must not offer to "update" to NuvioMedia's releases.
+    actual val inAppUpdaterEnabled: Boolean = !AppVersionConfig.PERSONAL_BUILD
     actual val imdbRatingLogoEnabled: Boolean = true
     actual val mediaPlaybackForegroundServiceEnabled: Boolean = false
     actual val downloadForegroundServiceEnabled: Boolean = false
