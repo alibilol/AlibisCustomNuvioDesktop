@@ -1,0 +1,340 @@
+name: Desktop Test Build
+
+# Personal, on-demand test builds for Windows, macOS and Linux: portable, unsigned, built without
+# NuvioMedia's release secrets. Start one from the Actions tab (Run workflow), choosing the branch and
+# platforms. Finished builds are published as a pre-release on the repository's Releases page
+# ("Test build: <branch>"), replaced by each new build. Each comes with a launcher that keeps the test
+# app's settings separate from an installed Nuvio. Not for upstream.
+
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: Windows x64
+        type: boolean
+        default: true
+      linux:
+        description: Linux x64 (AppImage)
+        type: boolean
+        default: false
+      macos_apple_silicon:
+        description: macOS Apple Silicon (M1 and later)
+        type: boolean
+        default: false
+      macos_intel:
+        description: macOS Intel
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  # Optional repository secret: base64 of a local.properties with NUVIO_SUPABASE_URL /
+  # NUVIO_SUPABASE_ANON_KEY etc. Without it the app builds and runs but cannot sign in.
+  LOCAL_PROPERTIES_BASE64: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      macos: ${{ steps.plan.outputs.macos }}
+    steps:
+      - id: plan
+        env:
+          APPLE_SILICON: ${{ inputs.macos_apple_silicon }}
+          INTEL: ${{ inputs.macos_intel }}
+        run: |
+          entries=()
+          [[ "$APPLE_SILICON" == "true" ]] && entries+=('{"runner":"macos-15","arch":"arm64","label":"AppleSilicon"}')
+          [[ "$INTEL" == "true" ]] && entries+=('{"runner":"macos-15-intel","arch":"x86_64","label":"Intel"}')
+          echo "macos=[$(IFS=,; echo "${entries[*]}")]" >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Windows x64
+    if: ${{ inputs.windows }}
+    runs-on: windows-2022
+    env:
+      WEBVIEW2_VERSION: 1.0.4078.44
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Fetch Windows runtime
+        shell: bash
+        run: |
+          git lfs pull --include="composeApp/src/desktopMain/native/windows/runtime/**" --exclude=""
+          runtime_path="composeApp/src/desktopMain/native/windows/runtime/libmpv-2.dll"
+          if [[ ! -f "${runtime_path}" ]] || (( $(wc -c < "${runtime_path}") < 1000000 )); then
+            echo "The bundled Windows libmpv runtime was not materialized from Git LFS." >&2
+            exit 1
+          fi
+
+      - name: Create local.properties
+        shell: bash
+        run: |
+          if [[ -n "${LOCAL_PROPERTIES_BASE64}" ]]; then
+            printf '%s' "${LOCAL_PROPERTIES_BASE64}" | base64 --decode > local.properties
+          else
+            : > local.properties
+          fi
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Install WebView2 SDK
+        shell: pwsh
+        run: |
+          nuget install Microsoft.Web.WebView2 `
+            -Version $env:WEBVIEW2_VERSION `
+            -OutputDirectory "$env:RUNNER_TEMP\nuget" `
+            -DirectDownload `
+            -NonInteractive `
+            -NoCache
+          $webView2Root = Join-Path $env:RUNNER_TEMP "nuget\Microsoft.Web.WebView2.$env:WEBVIEW2_VERSION"
+          if (-not (Test-Path (Join-Path $webView2Root "build\native\x64\WebView2Loader.dll.lib"))) {
+            throw "WebView2Loader.dll.lib was not found under $webView2Root"
+          }
+          "WEBVIEW2_ROOT=$webView2Root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build portable app
+        shell: pwsh
+        run: |
+          & .\gradlew.bat `
+            :composeApp:createReleaseDistributable `
+            "-Pnuvio.webview2.dir=$env:WEBVIEW2_ROOT" `
+            "-Pcompose.desktop.packaging.checkJdkVendor=false" `
+            --no-configuration-cache `
+            --no-daemon `
+            --stacktrace
+
+      - name: Package with isolated-data launcher
+        shell: pwsh
+        run: |
+          $app = Get-ChildItem -Path "composeApp\build\compose\binaries" -Recurse -Filter "*.exe" |
+            Where-Object { $_.DirectoryName -match '\\app\\[^\\]+$' } | Select-Object -First 1
+          if (-not $app) { throw "Built app executable not found" }
+          $out = Join-Path $env:RUNNER_TEMP "NuvioTest-Windows"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item -Recurse -Path $app.DirectoryName -Destination (Join-Path $out "app")
+          $exe = $app.Name
+          # Nuvio keeps settings in %APPDATA%\Nuvio and caches in %LOCALAPPDATA%\Nuvio.
+          @"
+          @echo off
+          set "APPDATA=%~dp0test-data\Roaming"
+          set "LOCALAPPDATA=%~dp0test-data\Local"
+          if not exist "%APPDATA%" mkdir "%APPDATA%"
+          if not exist "%LOCALAPPDATA%" mkdir "%LOCALAPPDATA%"
+          start "" "%~dp0app\$exe"
+          "@ -replace '(?m)^\s+', '' | Set-Content -Path (Join-Path $out "Run Nuvio Test.bat") -Encoding ascii
+          Compress-Archive -Path "$out" -DestinationPath "$env:RUNNER_TEMP\NuvioTest-Windows.zip"
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v7
+        with:
+          name: NuvioTest-Windows
+          path: ${{ runner.temp }}\NuvioTest-Windows.zip
+          retention-days: 3
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    needs: plan
+    if: ${{ needs.plan.outputs.macos != '[]' }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.macos) }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Fetch macOS runtime
+        run: git lfs pull --include="composeApp/src/desktopMain/native/macos/runtime/${{ matrix.arch }}/**" --exclude=""
+
+      - name: Create local.properties
+        run: |
+          if [[ -n "${LOCAL_PROPERTIES_BASE64}" ]]; then
+            printf '%s' "${LOCAL_PROPERTIES_BASE64}" | base64 --decode > local.properties
+          else
+            : > local.properties
+          fi
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Build app bundle
+        env:
+          NUVIO_MACOS_NOTARY_KEYCHAIN_PROFILE: ''
+          NUVIO_MACOS_SIGNING_IDENTITY: ''
+        run: |
+          ./gradlew \
+            :composeApp:createReleaseDistributable \
+            "-Pnuvio.macos.arch=${{ matrix.arch }}" \
+            -Pcompose.desktop.packaging.checkJdkVendor=false \
+            --no-configuration-cache \
+            --no-daemon \
+            --stacktrace
+
+      - name: Package with isolated-data launcher
+        run: |
+          set -euo pipefail
+          app="$(find composeApp/build/compose/binaries -maxdepth 4 -name '*.app' -type d | head -n 1)"
+          [[ -n "${app}" ]] || { echo "Built .app not found" >&2; exit 1; }
+          app_name="$(basename "${app}")"
+          exe_name="$(defaults read "${PWD}/${app}/Contents/Info" CFBundleExecutable)"
+          out="${RUNNER_TEMP}/NuvioTest-macOS"
+          mkdir -p "${out}"
+          ditto "${app}" "${out}/${app_name}"
+          # Nuvio keeps settings under ~/Library/Application Support/Nuvio and caches under
+          # ~/Library/Caches/Nuvio, both derived from user.home. Point it at a folder next to this launcher.
+          cat > "${out}/Run Nuvio Test.command" <<EOF
+          #!/bin/bash
+          DIR="\$(cd "\$(dirname "\$0")" && pwd)"
+          mkdir -p "\${DIR}/test-data"
+          export JAVA_TOOL_OPTIONS="-Duser.home=\${DIR}/test-data"
+          exec "\${DIR}/${app_name}/Contents/MacOS/${exe_name}"
+          EOF
+          sed -i '' -E 's/^[[:space:]]+//' "${out}/Run Nuvio Test.command"
+          chmod +x "${out}/Run Nuvio Test.command"
+          # Zip with ditto so the app's symlinks and permissions survive.
+          ditto -c -k --keepParent "${out}" "${RUNNER_TEMP}/NuvioTest-macOS-${{ matrix.label }}.zip"
+
+      - name: Upload macOS build
+        uses: actions/upload-artifact@v7
+        with:
+          name: NuvioTest-macOS-${{ matrix.label }}
+          path: ${{ runner.temp }}/NuvioTest-macOS-${{ matrix.label }}.zip
+          retention-days: 3
+
+  linux:
+    name: Linux x64 (AppImage)
+    if: ${{ inputs.linux }}
+    runs-on: ubuntu-latest
+    env:
+      APPIMAGE_TOOL_VERSION: 1.9.1
+      APPIMAGETOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Install Linux build dependencies
+        run: bash ./scripts/linux/install-desktop-build-dependencies.sh zsync
+
+      - name: Create local.properties
+        run: |
+          if [[ -n "${LOCAL_PROPERTIES_BASE64}" ]]; then
+            printf '%s' "${LOCAL_PROPERTIES_BASE64}" | base64 --decode > local.properties
+          else
+            : > local.properties
+          fi
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Build AppImage
+        run: |
+          set -euo pipefail
+          appimagetool_path="${RUNNER_TEMP}/appimagetool-x86_64.AppImage"
+          curl -fsSL -o "${appimagetool_path}" \
+            "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGE_TOOL_VERSION}/appimagetool-x86_64.AppImage"
+          if [[ "$(sha256sum "${appimagetool_path}" | awk '{print $1}')" != "${APPIMAGETOOL_SHA256}" ]]; then
+            echo "appimagetool checksum mismatch." >&2
+            exit 1
+          fi
+          chmod +x "${appimagetool_path}"
+          export APPIMAGETOOL="${appimagetool_path}"
+          ./gradlew \
+            :composeApp:packageReleaseAppImage \
+            -Pcompose.desktop.packaging.checkJdkVendor=false \
+            --no-configuration-cache \
+            --no-daemon \
+            --stacktrace
+
+      - name: Package with isolated-data launcher
+        run: |
+          set -euo pipefail
+          appimage="$(find composeApp/build/compose/release-appimages -name '*.AppImage' | head -n 1)"
+          [[ -n "${appimage}" ]] || { echo "Built AppImage not found" >&2; exit 1; }
+          out="${RUNNER_TEMP}/NuvioTest-Linux"
+          mkdir -p "${out}"
+          cp "${appimage}" "${out}/Nuvio-test.AppImage"
+          chmod +x "${out}/Nuvio-test.AppImage"
+          # Nuvio keeps settings in $XDG_CONFIG_HOME/nuvio and caches in $XDG_CACHE_HOME/nuvio.
+          cat > "${out}/run-nuvio-test.sh" <<'EOF'
+          #!/bin/bash
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          export XDG_CONFIG_HOME="${DIR}/test-data/config"
+          export XDG_CACHE_HOME="${DIR}/test-data/cache"
+          mkdir -p "${XDG_CONFIG_HOME}" "${XDG_CACHE_HOME}"
+          exec "${DIR}/Nuvio-test.AppImage" "$@"
+          EOF
+          sed -i -E 's/^[[:space:]]+//' "${out}/run-nuvio-test.sh"
+          chmod +x "${out}/run-nuvio-test.sh"
+          # tar keeps the executable bits that a zip download would lose.
+          tar -C "${RUNNER_TEMP}" -czf "${RUNNER_TEMP}/NuvioTest-Linux.tar.gz" NuvioTest-Linux
+
+      - name: Upload Linux build
+        uses: actions/upload-artifact@v7
+        with:
+          name: NuvioTest-Linux
+          path: ${{ runner.temp }}/NuvioTest-Linux.tar.gz
+          retention-days: 3
+
+  publish:
+    name: Publish to Releases
+    needs: [windows, macos, linux]
+    # Publish whatever built, even if one platform failed or was cancelled.
+    if: ${{ !cancelled() && (needs.windows.result == 'success' || needs.macos.result == 'success' || needs.linux.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Collect builds
+        uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Replace the branch's test-build release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ls -la dist
+          tag="test-build-${BRANCH//\//-}"
+          gh release delete "$tag" --cleanup-tag --yes 2>/dev/null || true
+          notes=$(printf '%s\n' \
+            "Unsigned test build of \`$BRANCH\` at ${GITHUB_SHA:0:7}." \
+            "" \
+            "- **Windows:** unzip, then run **Run Nuvio Test.bat** (SmartScreen: More info → Run anyway)." \
+            "- **macOS:** unzip, run \`xattr -dr com.apple.quarantine\` on the folder, then open **Run Nuvio Test.command**." \
+            "- **Linux:** extract, then run \`./run-nuvio-test.sh\`." \
+            "" \
+            "Each launcher keeps the test app's data in its own folder, separate from an installed Nuvio.")
+          gh release create "$tag" dist/* \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Test build: $BRANCH" \
+            --notes "$notes"
