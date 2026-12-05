@@ -36,6 +36,10 @@ env:
   # Optional repository secret: base64 of a local.properties with NUVIO_SUPABASE_URL /
   # NUVIO_SUPABASE_ANON_KEY etc. Without it the app builds and runs but cannot sign in.
   LOCAL_PROPERTIES_BASE64: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
+  # Alibi's Nuvio is locked to this server: no server menu, sign in with a plain username.
+  LOCKED_SERVER_URL: https://alibisnuvio.duckdns.org
+  # The server's home-network address. At home the app connects here directly (home shortcut).
+  HOME_SERVER_ADDRESS: 192.168.1.69
 
 jobs:
   plan:
@@ -82,6 +86,14 @@ jobs:
           else
             : > local.properties
           fi
+          # Lock this build to Alibi's Nuvio server (LOCKED_SERVER_URL above). The key is read from the server.
+          key="$(curl -fsS --max-time 30 "${LOCKED_SERVER_URL}/.well-known/nuvio" | sed -n 's/.*"publishable_key":"\([^"]*\)".*/\1/p')"
+          if [[ -z "${key}" ]]; then
+            echo "::error::Could not read the server key from ${LOCKED_SERVER_URL}/.well-known/nuvio. Is the server up?"
+            exit 1
+          fi
+          printf '\nNUVIO_LOCKED_SERVER_URL=%s\nNUVIO_LOCKED_SERVER_KEY=%s\nNUVIO_HOME_SERVER_ADDRESS=%s\n' \
+            "${LOCKED_SERVER_URL}" "${key}" "${HOME_SERVER_ADDRESS}" >> local.properties
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -157,6 +169,14 @@ jobs:
           else
             : > local.properties
           fi
+          # Lock this build to Alibi's Nuvio server (LOCKED_SERVER_URL above). The key is read from the server.
+          key="$(curl -fsS --max-time 30 "${LOCKED_SERVER_URL}/.well-known/nuvio" | sed -n 's/.*"publishable_key":"\([^"]*\)".*/\1/p')"
+          if [[ -z "${key}" ]]; then
+            echo "::error::Could not read the server key from ${LOCKED_SERVER_URL}/.well-known/nuvio. Is the server up?"
+            exit 1
+          fi
+          printf '\nNUVIO_LOCKED_SERVER_URL=%s\nNUVIO_LOCKED_SERVER_KEY=%s\nNUVIO_HOME_SERVER_ADDRESS=%s\n' \
+            "${LOCKED_SERVER_URL}" "${key}" "${HOME_SERVER_ADDRESS}" >> local.properties
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -217,6 +237,14 @@ jobs:
           else
             : > local.properties
           fi
+          # Lock this build to Alibi's Nuvio server (LOCKED_SERVER_URL above). The key is read from the server.
+          key="$(curl -fsS --max-time 30 "${LOCKED_SERVER_URL}/.well-known/nuvio" | sed -n 's/.*"publishable_key":"\([^"]*\)".*/\1/p')"
+          if [[ -z "${key}" ]]; then
+            echo "::error::Could not read the server key from ${LOCKED_SERVER_URL}/.well-known/nuvio. Is the server up?"
+            exit 1
+          fi
+          printf '\nNUVIO_LOCKED_SERVER_URL=%s\nNUVIO_LOCKED_SERVER_KEY=%s\nNUVIO_HOME_SERVER_ADDRESS=%s\n' \
+            "${LOCKED_SERVER_URL}" "${key}" "${HOME_SERVER_ADDRESS}" >> local.properties
 
       - name: Set up Java
         uses: actions/setup-java@v5
