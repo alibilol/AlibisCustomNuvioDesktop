@@ -78,7 +78,9 @@ if [[ -n "$update_information" ]]; then
     printf 'X-AppImage-UpdateInformation=%s\n' "$update_information" >> "$desktop_file"
 fi
 
-icon_source="$app_dir/lib/Nuvio.png"
+# The app's own name (Nuvio, or AlibisNuvio for personal builds) names its launcher and icon.
+app_name="$(basename "$app_root")"
+icon_source="$app_dir/lib/${app_name}.png"
 if [[ ! -f "$icon_source" ]]; then
     echo "Expected AppImage icon at $icon_source" >&2
     exit 1
@@ -86,15 +88,15 @@ fi
 cp "$icon_source" "$app_dir/${NUVIO_LINUX_SHORTCUT_NAME}.png"
 ln -sf "${NUVIO_LINUX_SHORTCUT_NAME}.png" "$app_dir/.DirIcon"
 
-cat > "$app_dir/AppRun" <<'EOF'
+cat > "$app_dir/AppRun" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
-here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-executable_path="$here/bin/Nuvio"
-if [[ ! -x "$executable_path" ]]; then
-    executable_path="$here/bin/nuvio"
+here="\$(cd -- "\$(dirname -- "\${BASH_SOURCE[0]}")" && pwd)"
+executable_path="\$here/bin/${app_name}"
+if [[ ! -x "\$executable_path" ]]; then
+    executable_path="\$here/bin/nuvio"
 fi
-exec "$executable_path" "$@"
+exec "\$executable_path" "\$@"
 EOF
 chmod +x "$app_dir/AppRun"
 
