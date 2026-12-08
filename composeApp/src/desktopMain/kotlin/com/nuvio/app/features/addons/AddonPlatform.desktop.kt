@@ -1,5 +1,6 @@
 package com.nuvio.app.features.addons
 
+import com.nuvio.app.core.network.HomeServerDns
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.network.DesktopIPv4FirstDns
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +45,8 @@ internal actual object AddonStorage {
 }
 
 internal val desktopHttpClient = OkHttpClient.Builder()
-    .dns(DesktopIPv4FirstDns())
+    // Addons on MintyMac (e.g. AIOStreams) are reached directly at home: see HomeServerDns.
+    .dns(HomeServerDns(DesktopIPv4FirstDns()))
     .connectTimeout(60, TimeUnit.SECONDS)
     .readTimeout(60, TimeUnit.SECONDS)
     .writeTimeout(60, TimeUnit.SECONDS)

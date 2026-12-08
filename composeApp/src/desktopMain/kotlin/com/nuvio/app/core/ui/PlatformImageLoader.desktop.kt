@@ -1,5 +1,7 @@
 package com.nuvio.app.core.ui
 
+import okhttp3.Dns
+import com.nuvio.app.core.network.HomeServerDns
 import coil3.ComponentRegistry
 import coil3.ImageLoader
 import coil3.disk.DiskCache
@@ -51,6 +53,8 @@ private val DesktopImageOkHttpClient: OkHttpClient by lazy {
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
+        // Images served from MintyMac are fetched directly at home: see HomeServerDns.
+        .dns(HomeServerDns(Dns.SYSTEM))
         .build()
 }
 
