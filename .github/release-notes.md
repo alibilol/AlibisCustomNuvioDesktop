@@ -23,4 +23,8 @@ Only in releases that list a macOS or Linux file under Assets.
 - Your library, watch history, addons and settings are kept on Alibi's server and sync to your other devices that use Alibi's Nuvio.
 - Want your own copy of all that? **Settings → Advanced → Backup & restore** saves it to a file.
 
-Always-latest download link: https://github.com/alibilol/AlibisCustomNuvioDesktop/releases/latest/download/AlibisNuvio-Windows.zip
+## Download links
+
+These links always download the newest version, so you can bookmark or share them:
+
+- Windows: https://github.com/alibilol/AlibisCustomNuvioDesktop/releases/latest/download/AlibisNuvio-Windows.zip
