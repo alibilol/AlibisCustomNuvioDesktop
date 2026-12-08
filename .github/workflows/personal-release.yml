@@ -298,6 +298,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Get release notes and version
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            .github/release-notes.md
+            iosApp/Configuration/Version.xcconfig
+          sparse-checkout-cone-mode: false
+
       - name: Collect builds
         uses: actions/download-artifact@v5
         with:
@@ -312,15 +320,8 @@ jobs:
         run: |
           set -euo pipefail
           ls -la dist
+          VERSION="$(grep -E '^MARKETING_VERSION' iosApp/Configuration/Version.xcconfig | head -n 1 | sed -E 's/.*=[[:space:]]*//')"
           tag="alibis-nuvio-desktop-${GITHUB_RUN_NUMBER}"
-          notes=$(printf '%s\n' \
-            "Alibi's Nuvio Desktop, built from \`$BRANCH\` at ${GITHUB_SHA:0:7}." \
-            "" \
-            "Portable: nothing is installed. It keeps its own settings (AlibisNuvio folder), separate from an installed Nuvio." \
-            "" \
-            "- **Windows:** unzip, open the AlibisNuvio folder and run **AlibisNuvio.exe** (SmartScreen: More info -> Run anyway)." \
-            "- **macOS:** unzip, run \`xattr -dr com.apple.quarantine AlibisNuvio.app\`, then open it." \
-            "- **Linux:** \`chmod +x AlibisNuvio-Linux.AppImage\`, then run it.")
           files=()
           for f in dist/*; do
             case "$(basename "$f")" in
@@ -334,5 +335,5 @@ jobs:
           done
           gh release create "$tag" "${files[@]}" \
             --target "$GITHUB_SHA" \
-            --title "Alibi's Nuvio Desktop (build ${GITHUB_RUN_NUMBER}, ${BRANCH})" \
-            --notes "$notes"
+            --title "Alibi's Nuvio for computers - version ${VERSION}" \
+            --notes-file .github/release-notes.md
