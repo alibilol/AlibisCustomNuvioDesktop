@@ -321,7 +321,18 @@ jobs:
             "- **Windows:** unzip, open the AlibisNuvio folder and run **AlibisNuvio.exe** (SmartScreen: More info -> Run anyway)." \
             "- **macOS:** unzip, run \`xattr -dr com.apple.quarantine AlibisNuvio.app\`, then open it." \
             "- **Linux:** \`chmod +x AlibisNuvio-Linux.AppImage\`, then run it.")
-          gh release create "$tag" dist/* \
+          files=()
+          for f in dist/*; do
+            case "$(basename "$f")" in
+              AlibisNuvio-Windows.zip) label="Windows 10 and 11 PCs" ;;
+              AlibisNuvio-macOS-AppleSilicon.zip) label="Macs with Apple Silicon (M1 and later)" ;;
+              AlibisNuvio-macOS-Intel.zip) label="Older Macs with Intel processors" ;;
+              AlibisNuvio-Linux.AppImage) label="Linux PCs (64-bit)" ;;
+              *) label="" ;;
+            esac
+            if [[ -n "$label" ]]; then files+=("$f#$(basename "$f") - $label"); else files+=("$f"); fi
+          done
+          gh release create "$tag" "${files[@]}" \
             --target "$GITHUB_SHA" \
             --title "Alibi's Nuvio Desktop (build ${GITHUB_RUN_NUMBER}, ${BRANCH})" \
             --notes "$notes"
